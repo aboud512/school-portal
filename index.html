@@ -762,6 +762,7 @@ const teacherNav = [
   {id:'t-attend',   icon:'📅', label:'تسجيل الحضور'},
   {id:'t-announce', icon:'📢', label:'إرسال الإعلانات'},
   {id:'t-homework', icon:'📚', label:'إدارة الواجبات'},
+  {id:'t-whatsapp', icon:'💬', label:'رسائل واتساب'},
   {id:'t-settings', icon:'⚙️', label:'الإعدادات'},
 ];
 
@@ -1076,6 +1077,7 @@ function navigateTo(id){
   if(id==='t-announce') mc.innerHTML=renderTAnnounce();
   if(id==='t-homework') mc.innerHTML=renderTHomework();
   if(id==='p-settings') mc.innerHTML=renderParentSettings();
+  if(id==='t-whatsapp') mc.innerHTML=renderWhatsApp();
   if(id==='t-settings') mc.innerHTML=renderTeacherSettings();
 }
 
@@ -1712,6 +1714,21 @@ function renderTeacherSettings(){
       ${getSchoolLink()}
     </div>
     <button onclick="copySchoolLinkFromSettings()" class="btn-success" style="margin-top:0">📋 نسخ الرابط</button>
+  </div>
+  <div class="card" style="padding:18px;margin-bottom:12px">
+    <div class="section-title">📤 نقل البيانات بين المعلمين</div>
+    <div style="font-size:12px;opacity:.5;margin-bottom:14px">انقل كل بيانات المدرسة لمعلم آخر بدون نت — عبر واتساب أو أي تطبيق</div>
+    <button class="btn-success" onclick="exportAllData()" style="margin-bottom:10px">📤 تصدير كل البيانات</button>
+    <div id="exportOut" style="display:none;margin-bottom:12px">
+      <div style="font-size:12px;opacity:.6;margin-bottom:6px">انسخ هذا الكود وارسله للمعلم الثاني</div>
+      <div id="exportCode" style="background:#0a0a0a;border:1px solid #2a2a2a;border-radius:8px;padding:10px;font-size:10px;direction:ltr;word-break:break-all;max-height:80px;overflow:auto;color:#4ade80;font-family:monospace"></div>
+      <button class="btn-success" onclick="copyExportCode()" style="margin-top:8px">📋 نسخ الكود</button>
+    </div>
+    <div style="height:1px;background:#2a2a2a;margin:12px 0"></div>
+    <div style="font-size:12px;opacity:.6;margin-bottom:6px">📥 استيراد بيانات من معلم آخر</div>
+    <textarea id="importCode" class="form-input" style="min-height:70px;font-size:10px;direction:ltr;font-family:monospace" placeholder="الصق الكود هنا..."></textarea>
+    <button class="btn-success" onclick="importAllData()" style="margin-top:8px">📥 استيراد البيانات</button>
+    <div id="importMsg" style="display:none;margin-top:8px;font-size:12px"></div>
   </div>`;
 }
 
@@ -2300,6 +2317,218 @@ function switchWTab(id, el){
   document.getElementById('wt-'+id).classList.add('active');
 }
 
+
+// ============ WHATSAPP MESSAGES ============
+function renderWhatsApp(){
+  if(!students.length){
+    return `<div class="card" style="padding:24px;text-align:center">
+      <div style="font-size:40px;margin-bottom:12px">💬</div>
+      <div style="font-weight:600;margin-bottom:8px">لا يوجد طلاب بعد</div>
+      <div style="font-size:13px;opacity:.5">أضف الطلاب من الإعدادات أولاً</div>
+    </div>`;
+  }
+  const studentOpts = students.map((s,i)=>`<option value="${i}">${s.name}${s.grade?' — '+s.grade:''}</option>`).join('');
+  return `
+  <div class="card" style="padding:18px;margin-bottom:12px">
+    <div class="section-title">💬 رسائل واتساب تلقائية</div>
+    <div style="font-size:12px;opacity:.5;margin-bottom:16px">اختر الطالب ونوع الرسالة — تنفتح واتساب جاهزة للإرسال</div>
+    <div class="form-group">
+      <label class="form-label">اختر الطالب</label>
+      <select class="form-select" id="wa_student" onchange="previewWA()">${studentOpts}</select>
+    </div>
+    <div class="form-group">
+      <label class="form-label">نوع الرسالة</label>
+      <select class="form-select" id="wa_type" onchange="previewWA()">
+        <option value="grades">📊 تقرير الدرجات</option>
+        <option value="attend">📅 تقرير الحضور</option>
+        <option value="homework">📚 الواجبات المطلوبة</option>
+        <option value="full">📋 تقرير شامل</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label class="form-label">رقم واتساب ولي الأمر (اختياري)</label>
+      <input class="form-input" id="wa_phone" placeholder="9647xxxxxxxx" style="direction:ltr"/>
+    </div>
+    <button class="btn-success" onclick="previewWA()" style="margin-bottom:0">👁️ معاينة الرسالة</button>
+  </div>
+
+  <div class="card" style="padding:18px;margin-bottom:12px">
+    <div class="section-title">👁️ معاينة الرسالة</div>
+    <div id="wa_preview" style="background:#0a0a0a;border-radius:10px;padding:14px;font-size:13px;line-height:1.9;white-space:pre-wrap;color:#ececec;min-height:80px;border:1px solid #2a2a2a;font-family:inherit;direction:rtl">اضغط معاينة لعرض الرسالة</div>
+  </div>
+
+  <button class="btn-success" onclick="sendWhatsApp()" style="width:100%;padding:14px;font-size:15px">
+    📱 إرسال عبر واتساب
+  </button>`;
+}
+
+function getWAMessage(si, type){
+  const s = students[si] || {};
+  const subjects = Object.keys(gradesDB);
+  const date = new Date().toLocaleDateString('ar-SA');
+  let msg = '';
+
+  if(type === 'grades' || type === 'full'){
+    const gradeLines = subjects.map(sub => {
+      const sc = gradesDB[sub]?.[si];
+      const r1 = (typeof sc === 'object') ? (sc?.r1?.final ?? 0) : (sc ?? 0);
+      if(!r1) return null;
+      const label = r1>=90?'ممتاز':r1>=80?'جيد جداً':r1>=70?'جيد':r1>=60?'مقبول':'يحتاج متابعة';
+      return `• ${sub}: ${r1} — ${label}`;
+    }).filter(Boolean).join('\n');
+    msg += `📊 تقرير درجات الطالب\n━━━━━━━━━━━━━━━\n🏫 ${schoolName}\n👦 الطالب: ${s.name||'—'}\n🎓 الصف: ${s.grade||'—'}${s.section?' — شعبة '+s.section:''}\n📅 التاريخ: ${date}\n\n📝 الدرجات:\n${gradeLines||'• لا توجد درجات مسجلة'}\n`;
+  }
+
+  if(type === 'attend' || type === 'full'){
+    const present = attendDB.filter(a=>a.statuses?.[si]==='حاضر').length;
+    const absent  = attendDB.filter(a=>a.statuses?.[si]==='غائب').length;
+    const late    = attendDB.filter(a=>a.statuses?.[si]==='متأخر').length;
+    if(type==='full') msg += '\n';
+    msg += `📅 تقرير الحضور\n━━━━━━━━━━━━━━━\n✅ حضور: ${present} يوم\n❌ غياب: ${absent} يوم\n⏰ تأخير: ${late} يوم\n`;
+  }
+
+  if(type === 'homework' || type === 'full'){
+    const urgent = homework.filter(h=>h.urgent);
+    const normal = homework.filter(h=>!h.urgent);
+    if(type==='full') msg += '\n';
+    msg += `📚 الواجبات المطلوبة\n━━━━━━━━━━━━━━━\n`;
+    if(urgent.length) msg += urgent.map(h=>`🔴 ${h.subject}: ${h.task} — ${h.due}`).join('\n')+'\n';
+    if(normal.length) msg += normal.map(h=>`📌 ${h.subject}: ${h.task} — ${h.due}`).join('\n')+'\n';
+    if(!homework.length) msg += '• لا توجد واجبات حالياً\n';
+  }
+
+  msg += `\n📱 بوابة المدرسة الإلكترونية`;
+  return msg;
+}
+
+function previewWA(){
+  const el = document.getElementById('wa_student');
+  if(!el) return;
+  const si   = parseInt(el.value || '0');
+  const type = document.getElementById('wa_type')?.value || 'full';
+  document.getElementById('wa_preview').textContent = getWAMessage(si, type);
+}
+
+function sendWhatsApp(){
+  const el = document.getElementById('wa_student');
+  if(!el) return;
+  const si    = parseInt(el.value || '0');
+  const type  = document.getElementById('wa_type')?.value || 'full';
+  const phone = (document.getElementById('wa_phone')?.value || '').trim().replace(/\s+/g,'');
+  const msg   = getWAMessage(si, type);
+  const url = phone
+    ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`
+    : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  window.open(url, '_blank');
+}
+
+
+// ============ TOUR ============
+let tourIndex = 0;
+
+function getTourSteps(){
+  const isT = role === 'teacher';
+  if(isT) return [
+    {emoji:'👋', title:'أهلاً بك!', desc:'هذه جولة سريعة تعرّفك على الموقع. اضغط التالي للبدء.', target:null},
+    {emoji:'☰', title:'القائمة الجانبية', desc:'اضغط هذا الزر لفتح القائمة والتنقل بين الأقسام.', target:'.menu-btn'},
+    {emoji:'🎓', title:'إدارة الطلاب', desc:'من هنا تضيف الطلاب وتعدّل بياناتهم وتشاركهم كود ولي الأمر.', target:'#nav-t-students'},
+    {emoji:'📝', title:'إدخال الدرجات', desc:'أدخل درجات كل طالب في كل مادة للدور الأول والثاني.', target:'#nav-t-grades'},
+    {emoji:'📅', title:'تسجيل الحضور', desc:'سجّل حضور وغياب الطلاب يومياً من هنا.', target:'#nav-t-attend'},
+    {emoji:'📢', title:'الإعلانات', desc:'أرسل إعلانات وأخباراً تصل لأولياء الأمور فوراً.', target:'#nav-t-announce'},
+    {emoji:'💬', title:'رسائل واتساب', desc:'أرسل تقارير الطلاب لأولياء الأمور عبر واتساب بضغطة واحدة.', target:'#nav-t-whatsapp'},
+    {emoji:'⚙️', title:'الإعدادات', desc:'غيّر اسم المدرسة والمعلمين وأضف مواد جديدة من هنا.', target:'#nav-t-settings'},
+    {emoji:'🎉', title:'انتهت الجولة!', desc:'يمكنك إعادة الجولة في أي وقت بالضغط على زر ❓ في الزاوية.', target:null},
+  ];
+  return [
+    {emoji:'👋', title:'أهلاً بك!', desc:'هذه جولة سريعة تعرّفك على الموقع. اضغط التالي للبدء.', target:null},
+    {emoji:'🏆', title:'الدرجات', desc:'شوف درجات ابنك في كل مادة مع التقدير والمعدل العام.', target:'#nav-p-grades'},
+    {emoji:'📅', title:'الحضور', desc:'تابع سجل حضور وغياب ابنك يومياً.', target:'#nav-p-attend'},
+    {emoji:'📢', title:'الأخبار', desc:'اطّلع على آخر إعلانات وأخبار المدرسة.', target:'#nav-p-announce'},
+    {emoji:'📚', title:'الواجبات', desc:'شوف الواجبات المطلوبة من ابنك وتواريخ تسليمها.', target:'#nav-p-homework'},
+    {emoji:'🎉', title:'انتهت الجولة!', desc:'يمكنك إعادة الجولة في أي وقت بالضغط على زر ❓ في الزاوية.', target:null},
+  ];
+}
+
+function startTour(){
+  // open sidebar first
+  openSidebar();
+  tourIndex = 0;
+  document.getElementById('tourOverlay').style.display = 'block';
+  document.getElementById('tourBtn').style.display = 'none';
+  showTourStep();
+}
+
+function showTourStep(){
+  const steps = getTourSteps();
+  const step  = steps[tourIndex];
+  const box   = document.getElementById('tourBox');
+  const hl    = document.getElementById('tourHighlight');
+
+  document.getElementById('tourEmoji').textContent  = step.emoji;
+  document.getElementById('tourTitle').textContent  = step.title;
+  document.getElementById('tourDesc').textContent   = step.desc;
+  document.getElementById('tourStep').textContent   = (tourIndex+1) + ' / ' + steps.length;
+  document.getElementById('tourPrevBtn').style.display = tourIndex===0?'none':'block';
+  document.getElementById('tourNextBtn').textContent = tourIndex===steps.length-1?'✅ فهمت!':'التالي';
+
+  if(step.target){
+    const el = document.querySelector(step.target);
+    if(el){
+      const r = el.getBoundingClientRect();
+      hl.style.display = 'block';
+      hl.style.top    = (r.top - 6)+'px';
+      hl.style.left   = (r.left - 6)+'px';
+      hl.style.width  = (r.width + 12)+'px';
+      hl.style.height = (r.height + 12)+'px';
+      // position box
+      const bTop = r.bottom + 14;
+      const bLeft = Math.max(10, Math.min(r.left, window.innerWidth - 300));
+      box.style.top  = bTop + 'px';
+      box.style.left = bLeft + 'px';
+      box.style.bottom = 'auto';
+      box.style.right  = 'auto';
+    } else {
+      hl.style.display = 'none';
+      centerBox();
+    }
+  } else {
+    hl.style.display = 'none';
+    centerBox();
+  }
+  box.style.display = 'block';
+}
+
+function centerBox(){
+  const box = document.getElementById('tourBox');
+  box.style.top   = '50%';
+  box.style.left  = '50%';
+  box.style.right = 'auto';
+  box.style.bottom= 'auto';
+  box.style.transform = 'translate(-50%,-50%)';
+}
+
+function tourNext(){
+  const steps = getTourSteps();
+  if(tourIndex >= steps.length-1){ endTour(); return; }
+  tourIndex++;
+  showTourStep();
+}
+function tourPrev(){
+  if(tourIndex <= 0) return;
+  tourIndex--;
+  showTourStep();
+}
+function endTour(){
+  document.getElementById('tourOverlay').style.display = 'none';
+  document.getElementById('tourBox').style.display     = 'none';
+  document.getElementById('tourHighlight').style.display = 'none';
+  document.getElementById('tourHighlight').style.transform = '';
+  document.getElementById('tourBox').style.transform = '';
+  document.getElementById('tourBtn').style.display = 'block';
+  closeSidebar();
+  localStorage.setItem('tourDone','1');
+}
+
 function toast(msg){
   const t=document.getElementById('toast');
   t.textContent=msg; t.classList.add('show');
@@ -2312,5 +2541,24 @@ if('serviceWorker' in navigator){
     .catch(e=>console.log('SW error',e));
 }
 </script>
+
+<!-- ===== TOUR ===== -->
+<div id="tourOverlay" style="display:none;position:fixed;inset:0;z-index:99998;pointer-events:none"></div>
+<div id="tourBox" style="display:none;position:fixed;z-index:99999;max-width:280px;background:#1a1a1a;border:2px solid #cc785c;border-radius:14px;padding:18px;box-shadow:0 8px 32px #000a;pointer-events:all">
+  <div id="tourEmoji" style="font-size:28px;margin-bottom:8px"></div>
+  <div id="tourTitle" style="font-weight:700;font-size:15px;margin-bottom:6px;color:#e8a87c"></div>
+  <div id="tourDesc" style="font-size:13px;color:#aaa;line-height:1.7;margin-bottom:14px"></div>
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <span id="tourStep" style="font-size:11px;color:#555"></span>
+    <div style="display:flex;gap:8px">
+      <button onclick="tourPrev()" id="tourPrevBtn" style="padding:7px 14px;border-radius:8px;border:1px solid #333;background:transparent;color:#aaa;font-size:12px;cursor:pointer;font-family:inherit">السابق</button>
+      <button onclick="tourNext()" id="tourNextBtn" style="padding:7px 14px;border-radius:8px;border:none;background:#cc785c;color:#fff;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">التالي</button>
+    </div>
+  </div>
+</div>
+<div id="tourHighlight" style="display:none;position:fixed;z-index:99997;border:3px solid #cc785c;border-radius:12px;pointer-events:none;transition:all .3s;box-shadow:0 0 0 9999px rgba(0,0,0,0.6)"></div>
+
+<!-- زر إعادة الجولة -->
+<button onclick="startTour()" id="tourBtn" style="display:none;position:fixed;bottom:80px;right:18px;z-index:800;background:#cc785c;border:none;border-radius:50%;width:44px;height:44px;font-size:20px;cursor:pointer;box-shadow:0 4px 16px #cc785c55;color:#fff">❓</button>
 </body>
 </html>
