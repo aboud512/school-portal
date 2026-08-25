@@ -1,0 +1,16 @@
+```
+# Compiled and build artifacts
+*.o
+*.obj
+*.bin
+*.iso
+# Build directories
+build/
+dist/
+target/
+# Temporary files
+*.tmp
+*.swp
+# Logs
+*.log
+```
